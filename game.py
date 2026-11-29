@@ -115,8 +115,7 @@ class Game():
         
         #self.player = pygame.sprite.GroupSingle()
         self.player = Player(self, # game
-                             pos = (int(self.display.get_width() // RENDER_SCALE), 
-                                    int(self.ground // RENDER_SCALE)), 
+                             pos = (0, 0), 
                              size = self.assets['player/walk'].max_dims())
         
         self.tilemap = Tilemap(self, tile_size=self.assets['grass'][0].get_width())
@@ -150,6 +149,7 @@ class Game():
                 self.player.air_time = 0 # to avoid trigger multiple times
                 #print(spawner['pos'], 'player spawned')
                 self.player.pos = spawner['pos']
+                self.player.size = self.assets['player/walk'].max_dims()
             # enemy spawner
             else:
                 #print(spawner['pos'], 'enemy spawned')
@@ -194,6 +194,7 @@ class Game():
                     self.transistion += 1
                 
                 # increment damage counter if player hit during frame
+                # TODO: Health bar instead of instant death
                 if self.dead:
                     self.dead += 1
                     if self.dead >= 10:
@@ -244,55 +245,63 @@ class Game():
                     
                 # TODO: Save option in game to save game state (tilemap, player pos, enemy pos+spawn, etc)
                 
-                # [[x, y], direction, timer]
+                # enemy projectiles
                 for projectile in self.projectiles.copy():
-                    projectile[0][0] += projectile[1] # x pos
-                    projectile[2] += 1 # timer
+                    projectile.pos[0] += projectile.direction # x pos += direction
+                    projectile.timer += 1 # increment timer
                     img = self.assets['bullet']
-                    self.display.blit(img, 
-                                      (projectile[0][0] - img.get_width() / 2 - render_scroll[0], 
-                                       projectile[0][1] - img.get_height() / 2 - render_scroll[1]))
+                    pos = (projectile.pos[0] - img.get_width() / 2 - render_scroll[0], 
+                           projectile.pos[1] - img.get_height() / 2 - render_scroll[1])
+                    self.display.blit(img, pos)
                     # make projectile disappear when it hits a wall
-                    if self.tilemap.solid_check(projectile[0]):
+                    if self.tilemap.solid_check(projectile.pos):
                         self.projectiles.remove(projectile)
                         # sparks when projectile hits wall 
                         for i in range(4):
-                            self.sparks.append(Spark(projectile[0], # last projectile position
+                            self.sparks.append(Spark(projectile.pos, # last projectile position
                                                      # sparks left only if projectile is going right, and vice versa
-                                                     random.random() - 0.5 + (math.pi if projectile[1] > 0 else 0),
+                                                     random.random() - 0.5 + (math.pi if projectile.direction > 0 else 0),
                                                      2 + random.random())) # random speed
-                    # projectile timeout after 6 seconds
-                    elif projectile[2] > 360:
+                    elif projectile.timer > 360: # projectile timeout after 6 seconds
                         self.projectiles.remove(projectile)
-                    # check if bullet hits the player (if not dashing)
-                    # player is invincible while dashing
-                    elif abs(self.player.dashing) < 50:
-                        if self.player.rect().collidepoint(projectile[0]):
-                            # TODO: Look into using masks for pixel-perfect collisions
-                            self.projectiles.remove(projectile)
-                            # damage player when hit
-                            self.dead += 1
-                            self.sfx['hit'].play() # default = play only once
-                            # shake screen when player is hit
-                            self.screenshake = max(16, self.screenshake)
-                            # sparks + particles when projectile hits the player
-                            for i in range(30):
-                                angle = random.random() * math.pi * 2 # random direction in a full circle
-                                speed = random.random() * 5
-                                self.sparks.append(Spark(self.player.rect().center, angle, 2 + random.random()))
-                                self.particles.append(Particle(self, 
-                                                               'woosh', 
-                                                               self.player.rect().center,
-                                                               velocity=[math.cos(angle + math.pi) * speed * 0.5,
-                                                                         math.sin(angle + math.pi) * speed * 0.5],
-                                                               frame=random.randint(0, 7)))
+                    
+                    # check if projectile hits player
+                    elif abs(self.player.dashing) < 50: # player is invincible while dashing
+                        # If rect collision, use mask to check pixel-perfect collision
+                        if self.player.rect().collidepoint(projectile.pos):
+                            # TODO: Add pixel-perfect collision check as player class function?
+                            img = self.player.animation.img()
+                            img = (pygame.transform.flip(img, True, False) if self.player.flip else img)
+                            player_mask = pygame.mask.from_surface(img)
+                            offset = (int(self.player.rect().x - projectile.pos[0]),
+                                      int(self.player.rect().y - projectile.pos[1]))
+                            # If pixel-perfect collision - damage player
+                            if projectile.mask.overlap(player_mask, offset):
+                                self.dead += 1
+                                self.sfx['hit'].play() # default = play only once
+                                # shake screen when player is hit
+                                self.screenshake = max(16, self.screenshake)
+                                # sparks + particles when projectile hits the player
+                                for i in range(30):
+                                    angle = random.random() * math.pi * 2 # random direction in a full circle
+                                    speed = random.random() * 5
+                                    self.sparks.append(Spark(self.player.rect().center, angle, 2 + random.random()))
+                                    self.particles.append(Particle(self, 
+                                                                   'woosh', 
+                                                                   self.player.rect().center,
+                                                                   velocity=[math.cos(angle + math.pi) * speed * 0.5,
+                                                                             math.sin(angle + math.pi) * speed * 0.5],
+                                                                   frame=random.randint(0, 7)))
+                                # remove projectile after hitting player
+                                self.projectiles.remove(projectile)
                             
                 for spark in self.sparks.copy():
                     kill = spark.update()
                     spark.render(self.display, offset=render_scroll)
                     if kill:
                         self.sparks.remove(spark)
-                            
+                
+                # leaves fall in a sinusoidal pattern and are removed once animation is complete
                 for particle in self.particles.copy():
                     kill = particle.update()
                     particle.render(self.display_2, offset=render_scroll)
@@ -351,7 +360,6 @@ class Game():
                                                                                title_large_text_rect.bottom + 40))
                 self.screen.blit(title_small_text_surf, title_small_text_rect)
 
-                
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     pygame.QUIT
@@ -361,41 +369,47 @@ class Game():
                 if not self.active:
                     if event.type == pygame.MOUSEBUTTONUP:
                         if intro_img_rect.collidepoint(event.pos):
-                            self.active = True
-
-                if event.type == pygame.KEYDOWN:
-                    if event.key == pygame.K_LEFT:
-                        self.sfx['walk'].play()
-                        self.movement[0] = True
-                    if event.key == pygame.K_RIGHT:
-                        self.sfx['walk'].play()
-                        self.movement[1] = True
-                    if event.key == pygame.K_UP:
-                        self.movement[2] = True
-                    if event.key == pygame.K_DOWN:
-                        self.movement[3] = True
-                    if event.key == pygame.K_SPACE:
-                        if self.player.jump():
-                            #if self.player.air_time == 0: # TODO: fix double jump sound
-                            self.sfx['jump'].play() # default = play only once
-                    if event.key == pygame.K_x:
-                        self.player.dash()
-                    if event.key == pygame.K_d:
-                        self.player.digging = True
-                
-                if event.type == pygame.KEYUP:
-                    if event.key == pygame.K_LEFT:
-                        self.sfx['walk'].stop()
-                        self.movement[0] = False
-                    if event.key == pygame.K_RIGHT:
-                        self.sfx['walk'].stop()
-                        self.movement[1] = False
-                    if event.key == pygame.K_UP:
-                        self.movement[2] = False
-                    if event.key == pygame.K_DOWN:
-                        self.movement[3] = False                    
-                    if event.key == pygame.K_d:
-                        self.player.digging = False
+                            # Use mask to check for pixel-perfect collision
+                            intro_img_mask = pygame.mask.from_surface(intro_img)
+                            pos_in_mask = (event.pos[0] - intro_img_rect.x, 
+                                           event.pos[1] - intro_img_rect.y)
+                            if intro_img_mask.get_at(pos_in_mask):
+                                self.active = True
+                                
+                elif self.active:
+                    if event.type == pygame.KEYDOWN:
+                        if event.key == pygame.K_LEFT:
+                            self.sfx['walk'].play()
+                            self.movement[0] = True
+                        if event.key == pygame.K_RIGHT:
+                            self.sfx['walk'].play()
+                            self.movement[1] = True
+                        if event.key == pygame.K_UP:
+                            self.movement[2] = True
+                        if event.key == pygame.K_DOWN:
+                            self.movement[3] = True
+                        if event.key == pygame.K_SPACE:
+                            if self.player.jump():
+                                #if self.player.air_time == 0: # TODO: fix double jump sound
+                                self.sfx['jump'].play() # default = play only once
+                        if event.key == pygame.K_x:
+                            self.player.dash()
+                        if event.key == pygame.K_d:
+                            self.player.digging = True
+                    
+                    if event.type == pygame.KEYUP:
+                        if event.key == pygame.K_LEFT:
+                            self.sfx['walk'].stop()
+                            self.movement[0] = False
+                        if event.key == pygame.K_RIGHT:
+                            self.sfx['walk'].stop()
+                            self.movement[1] = False
+                        if event.key == pygame.K_UP:
+                            self.movement[2] = False
+                        if event.key == pygame.K_DOWN:
+                            self.movement[3] = False                    
+                        if event.key == pygame.K_d:
+                            self.player.digging = False
             
             pygame.display.update()
             self.clock.tick(self.fps)

@@ -1,5 +1,8 @@
-class Particle:
+import pygame
+
+class Particle(pygame.sprite.Sprite):
     def __init__(self, game, p_type, pos, velocity=[0, 0], frame=0):
+        super().__init__()
         self.game = game
         self.type = p_type
         self.pos = list(pos)
