@@ -60,11 +60,11 @@ class Game():
         
         # self.rect = self.screen.get_rect()
         self.active = False
+        self.paused = False
         self.game_time = 0
 
         # self.delta = 0
         # self.start_time = 0
-        self.ground = int(0.6 * self.display.get_height())
 
         self.assets = {
             'grass': load_images('tiles/grass', scale=IMG_SCALE),
@@ -126,6 +126,7 @@ class Game():
         self.screenshake = 0
                 
         # self.max_enemies = 5
+        #TODO: Max distance to spawn enemies + add random spawn
 
         self.large_font = pygame.font.Font('data/font/Ulong.ttf', 60)
         self.small_font = pygame.font.Font('data/font/Ulong.ttf', 40)
@@ -162,192 +163,214 @@ class Game():
         
         self.scroll = [0, 0]
         self.dead = 0
-        self.transistion = -30 # 
+        self.transistion = -30
     
     def run(self):
         # pygame.mixer.music.load('data/music.wav')
         # pygame.mixer.music.set_volume(0.5)
         # pygame.mixer.music.play(-1) # -1 = loop forever
-                
+        
         self.sfx['ambience'].play(-1)
+        sw, sh = self.screen.get_size()
 
         while True:
             if self.active:
-                self.display.fill((0, 0, 0, 0)) # (r,g,b,alpha) - transparent display to blit surfaces to
-                
-                # background (set to base colour then overlay image - in center of screen)
-                self.display_2.fill((14, 219, 248))
-                w, h = self.assets['background'].get_size()
-                sw, sh = self.display.get_size()
-                self.display_2.blit(self.assets['background'], ((int(sw - sh/h * w) / 2), 0))
-                
-                self.screenshake = max(0, self.screenshake - 1) # screenshake timer
-                
-                # if all of the enemies are dead, transistion level
-                if not len(self.enemies):
-                    self.transistion += 1
-                    if self.transistion > 30:
-                        # load next level if exists (check n levels in data/maps dir)
-                        self.level = min(self.level + 1, len(os.listdir('data/maps/')) - 1)
-                        self.load_level(self.level) # load level during full blackscreen
-                if self.transistion < 0:
-                    self.transistion += 1
-                
-                # increment damage counter if player hit during frame
-                # TODO: Health bar instead of instant death
-                if self.dead:
-                    self.dead += 1
-                    if self.dead >= 10:
-                        # if dead do not transisiton to next level (do not exceed 30)
-                        self.transistion = min(30, self.transistion + 1)
-                    if self.dead > 40:
-                        self.load_level(self.level)
-                
-                # pan camera centered on player
-                self.scroll[0] += (self.player.rect().centerx - 
-                                   self.display.get_width() / 2 - 
-                                   self.scroll[0]) / 30
-                self.scroll[1] += (self.player.rect().centery - 
-                                   self.display.get_height() / 2 - 
-                                   self.scroll[1]) / 30
-                render_scroll = (int(self.scroll[0]), int(self.scroll[1]))
-                
-                for rect in self.leaf_spawners:
-                    # check if random number is less than pixel area of our rectangle
-                    # spawn-rate proportional to the amount of pixels that the hitbox covers
-                    # eg. bigger trees spawn more leaves
-                    if random.random() * 49999 < rect.width * rect.height:
-                        pos = (rect.x + random.random() * rect.width,
-                               rect.y + random.random() * rect.height)
-                        self.particles.append(Particle(self, 
-                                                       'leaf', 
-                                                       pos, 
-                                                       velocity=[-0.1, 0.3], 
-                                                       frame=random.randint(0, 20)))
-                
-                self.clouds.update()
-                self.clouds.render(self.display_2, offset=render_scroll)
-                
-                self.tilemap.render(self.display, offset=render_scroll)
-                
-                for enemy in self.enemies.copy():
-                    kill = enemy.update(self.tilemap, (0, 0)) # default no movement
-                    enemy.render(self.display, offset=render_scroll)
-                    if kill:
-                        self.enemies.remove(enemy)
+                if self.paused:
+                    self.screen.fill("springgreen3")
                     
-                if not self.dead:
-                    self.player.update(self.tilemap, (self.movement[1] - self.movement[0], 0))
-                    # self.player.update(self.tilemap, (self.movement[1] - self.movement[0],
-                    #                                   self.movement[3] - self.movement[2]))
-                    self.player.render(self.display, offset=render_scroll)
-                    #print(self.tilemap.physics_rects_around(self.player.pos))
+                    pause_img = self.assets['startscreen']
+                    pause_img = pygame.transform.scale(pause_img, 
+                                                       (pause_img.get_width() // 2,
+                                                        pause_img.get_height() // 2))
+                    pause_img_rect = pause_img.get_rect()
+                    pause_img_rect.center = (sw // 2, sh // 2)
+                    self.screen.blit(pause_img, pause_img_rect)
                     
-                # TODO: Save option in game to save game state (tilemap, player pos, enemy pos+spawn, etc)
-                
-                # enemy projectiles
-                for projectile in self.projectiles.copy():
-                    projectile.pos[0] += projectile.direction # x pos += direction
-                    projectile.timer += 1 # increment timer
-                    img = self.assets['bullet']
-                    pos = (projectile.pos[0] - img.get_width() / 2 - render_scroll[0], 
-                           projectile.pos[1] - img.get_height() / 2 - render_scroll[1])
-                    self.display.blit(img, pos)
-                    # make projectile disappear when it hits a wall
-                    if self.tilemap.solid_check(projectile.pos):
-                        self.projectiles.remove(projectile)
-                        # sparks when projectile hits wall 
-                        for i in range(4):
-                            self.sparks.append(Spark(projectile.pos, # last projectile position
-                                                     # sparks left only if projectile is going right, and vice versa
-                                                     random.random() - 0.5 + (math.pi if projectile.direction > 0 else 0),
-                                                     2 + random.random())) # random speed
-                    elif projectile.timer > 360: # projectile timeout after 6 seconds
-                        self.projectiles.remove(projectile)
-                    
-                    # check if projectile hits player
-                    elif abs(self.player.dashing) < 50: # player is invincible while dashing
-                        # If rect collision, use mask to check pixel-perfect collision
-                        if self.player.rect().collidepoint(projectile.pos):
-                            # TODO: Add pixel-perfect collision check as player class function?
-                            img = self.player.animation.img()
-                            img = (pygame.transform.flip(img, True, False) if self.player.flip else img)
-                            player_mask = pygame.mask.from_surface(img)
-                            offset = (int(self.player.rect().x - projectile.pos[0]),
-                                      int(self.player.rect().y - projectile.pos[1]))
-                            # If pixel-perfect collision - damage player
-                            if projectile.mask.overlap(player_mask, offset):
-                                self.dead += 1
-                                self.sfx['hit'].play() # default = play only once
-                                # shake screen when player is hit
-                                self.screenshake = max(16, self.screenshake)
-                                # sparks + particles when projectile hits the player
-                                for i in range(30):
-                                    angle = random.random() * math.pi * 2 # random direction in a full circle
-                                    speed = random.random() * 5
-                                    self.sparks.append(Spark(self.player.rect().center, angle, 2 + random.random()))
-                                    self.particles.append(Particle(self, 
-                                                                   'woosh', 
-                                                                   self.player.rect().center,
-                                                                   velocity=[math.cos(angle + math.pi) * speed * 0.5,
-                                                                             math.sin(angle + math.pi) * speed * 0.5],
-                                                                   frame=random.randint(0, 7)))
-                                # remove projectile after hitting player
-                                self.projectiles.remove(projectile)
-                            
-                for spark in self.sparks.copy():
-                    kill = spark.update()
-                    spark.render(self.display, offset=render_scroll)
-                    if kill:
-                        self.sparks.remove(spark)
-                
-                # leaves fall in a sinusoidal pattern and are removed once animation is complete
-                for particle in self.particles.copy():
-                    kill = particle.update()
-                    particle.render(self.display_2, offset=render_scroll)
-                    if particle.type == 'leaf':
-                        particle.pos[0] += math.sin(particle.animation.frame * 0.035) * 0.3
-                    if kill:
-                        self.particles.remove(particle)
-                        
-                # create sillhouette
-                display_mask = pygame.mask.from_surface(self.display)
-                display_sillhouette = display_mask.to_surface(setcolor=(0, 0, 0, 180),
-                                                              unsetcolor=(0, 0, 0, 0))
-                # render sillouette 4 times, offset in each direction to create outline
-                outline_thickness = 1
-                for offset in [(-outline_thickness, 0), (outline_thickness, 0), 
-                               (0, -outline_thickness), (0, outline_thickness)]:
-                    self.display_2.blit(display_sillhouette, offset)
+                    #rect: [left, top, width, height]  
+                    continue_dims = [sw // 2 - sw // 10, sh // 4, sw // 5, sh // 10]
+                    pygame.draw.rect(self.screen, (100,100,100), continue_dims,
+                                     width=0, border_radius=20)
 
-                if self.transistion:
-                    transistion_surf = pygame.Surface(self.display.get_size())
-                    # radius of circle shrinks then expands to screen size
-                    pygame.draw.circle(transistion_surf, 
-                                       (255, 255, 255), # colour white, but will be set to transparent
-                                       (self.display.get_width() // 2,
-                                        self.display.get_height() // 2), 
-                                       (30 - abs(self.transistion)) * self.display.get_width() // 30) # radius
-                    transistion_surf.set_colorkey((255, 255, 255)) # set white to transparent
-                    self.display.blit(transistion_surf, (0, 0))
+                    # TODO: pause screen options: continue, restart, save buttons
+                    # TODO: Save option when paused: save game state (tilemap, player pos, enemy pos+spawn, etc)
                 
-                # render display back on top of sillhouette
-                self.display_2.blit(self.display, (0, 0))
-                
-                # random shake in x, y from 0 pixels up to screenshake value
-                screenshake_offset = (random.random() * self.screenshake - self.screenshake / 2,
-                                      random.random() * self.screenshake - self.screenshake / 2)
-                
-                self.screen.blit(pygame.transform.scale(self.display_2, self.screen.get_size()), 
-                                 screenshake_offset)
+                elif not self.paused:
+                    self.display.fill((0, 0, 0, 0)) # (r,g,b,alpha) - transparent display to blit surfaces to
+                    
+                    # background (set to base colour then overlay image - in center of screen)
+                    self.display_2.fill((14, 219, 248))
+                    w, h = self.assets['background'].get_size()
+                    sw, sh = self.display.get_size()
+                    self.display_2.blit(self.assets['background'], ((int(sw - sh/h * w) / 2), 0))
+                    
+                    self.screenshake = max(0, self.screenshake - 1) # screenshake timer
+                    
+                    # if all of the enemies are dead, transistion level
+                    if not len(self.enemies):
+                        self.transistion += 1
+                        if self.transistion > 30:
+                            # load next level if exists (check n levels in data/maps dir)
+                            self.level = min(self.level + 1, len(os.listdir('data/maps/')) - 1)
+                            self.load_level(self.level) # load level during full blackscreen
+                    if self.transistion < 0:
+                        self.transistion += 1
+                    
+                    # player death
+                    if self.dead:
+                        self.dead += 1
+                        if self.dead >= 10:
+                            # if dead do not transisiton to next level (do not exceed 30)
+                            self.transistion = min(30, self.transistion + 1)
+                        if self.dead > 40:
+                            self.load_level(self.level)
+                    
+                    # pan camera centered on player
+                    self.scroll[0] += (self.player.rect().centerx - 
+                                       self.display.get_width() / 2 - 
+                                       self.scroll[0]) / 30
+                    self.scroll[1] += (self.player.rect().centery - 
+                                       self.display.get_height() / 2 - 
+                                       self.scroll[1]) / 30
+                    render_scroll = (int(self.scroll[0]), int(self.scroll[1]))
+                    
+                    for rect in self.leaf_spawners:
+                        # check if random number is less than pixel area of our rectangle
+                        # spawn-rate proportional to the amount of pixels that the hitbox covers
+                        # eg. bigger trees spawn more leaves
+                        if random.random() * 49999 < rect.width * rect.height:
+                            pos = (rect.x + random.random() * rect.width,
+                                   rect.y + random.random() * rect.height)
+                            self.particles.append(Particle(self, 
+                                                           'leaf', 
+                                                           pos, 
+                                                           velocity=[-0.1, 0.3], 
+                                                           frame=random.randint(0, 20)))
+                    
+                    self.clouds.update()
+                    self.clouds.render(self.display_2, offset=render_scroll)
+                    
+                    self.tilemap.render(self.display, offset=render_scroll)
+                    
+                    for enemy in self.enemies.copy():
+                        kill = enemy.update(self.tilemap, (0, 0)) # default no movement
+                        enemy.render(self.display, offset=render_scroll)
+                        if kill:
+                            self.enemies.remove(enemy)
+                        
+                    if not self.dead:
+                        self.player.update(self.tilemap, (self.movement[1] - self.movement[0], 0))
+                        # self.player.update(self.tilemap, (self.movement[1] - self.movement[0],
+                        #                                   self.movement[3] - self.movement[2]))
+                        self.player.render(self.display, offset=render_scroll)
+                        #print(self.tilemap.physics_rects_around(self.player.pos))
+                                            
+                    # enemy projectiles
+                    for projectile in self.projectiles.copy():
+                        projectile.pos[0] += projectile.direction # x pos += direction
+                        projectile.timer += 1 # increment timer
+                        img = self.assets['bullet']
+                        pos = (projectile.pos[0] - img.get_width() / 2 - render_scroll[0], 
+                               projectile.pos[1] - img.get_height() / 2 - render_scroll[1])
+                        self.display.blit(img, pos)
+                        # make projectile disappear when it hits a wall
+                        if self.tilemap.solid_check(projectile.pos):
+                            self.projectiles.remove(projectile)
+                            # sparks when projectile hits wall 
+                            for i in range(4):
+                                self.sparks.append(Spark(projectile.pos, # last projectile position
+                                                         # sparks left only if projectile is going right, and vice versa
+                                                         random.random() - 0.5 + (math.pi if projectile.direction > 0 else 0),
+                                                         2 + random.random())) # random speed
+                        elif projectile.timer > 360: # projectile timeout after 6 seconds
+                            self.projectiles.remove(projectile)
+                        
+                        # check if projectile hits player
+                        elif abs(self.player.dashing) < 50: # player is invincible while dashing
+                            # If rect collision, use mask to check pixel-perfect collision
+                            if self.player.rect().collidepoint(projectile.pos):
+                                # Check for pixel-perfect collision
+                                img = self.player.animation.img()
+                                img = (pygame.transform.flip(img, True, False) if self.player.flip else img)
+                                player_mask = pygame.mask.from_surface(img)
+                                offset = (int(self.player.rect().x - projectile.pos[0]),
+                                          int(self.player.rect().y - projectile.pos[1]))
+                                # If pixel-perfect collision - damage player
+                                if projectile.mask.overlap(player_mask, offset):
+                                    # decrease player health if player is hit
+                                    self.player.health -= 1
+                                    self.sfx['hit'].play() # default = play only once
+                                    # shake screen when player is hit
+                                    self.screenshake = max(16, self.screenshake)
+                                    # sparks + particles when projectile hits the player
+                                    for i in range(30):
+                                        angle = random.random() * math.pi * 2 # random direction in a full circle
+                                        speed = random.random() * 5
+                                        self.sparks.append(Spark(self.player.rect().center, angle, 2 + random.random()))
+                                        self.particles.append(Particle(self, 
+                                                                       'woosh', 
+                                                                       self.player.rect().center,
+                                                                       velocity=[math.cos(angle + math.pi) * speed * 0.5,
+                                                                                 math.sin(angle + math.pi) * speed * 0.5],
+                                                                       frame=random.randint(0, 7)))
+                                    # remove projectile after hitting player
+                                    self.projectiles.remove(projectile)
+                                    
+                                    # if player is out of health, kill player
+                                    if self.player.health <= 0:
+                                        self.dead += 1
+                                
+                    for spark in self.sparks.copy():
+                        kill = spark.update()
+                        spark.render(self.display, offset=render_scroll)
+                        if kill:
+                            self.sparks.remove(spark)
+                    
+                    # leaves fall in a sinusoidal pattern and are removed once animation is complete
+                    for particle in self.particles.copy():
+                        kill = particle.update()
+                        particle.render(self.display_2, offset=render_scroll)
+                        if particle.type == 'leaf':
+                            particle.pos[0] += math.sin(particle.animation.frame * 0.035) * 0.3
+                        if kill:
+                            self.particles.remove(particle)
+                            
+                    # create sillhouette
+                    display_mask = pygame.mask.from_surface(self.display)
+                    display_sillhouette = display_mask.to_surface(setcolor=(0, 0, 0, 180),
+                                                                  unsetcolor=(0, 0, 0, 0))
+                    # render sillouette 4 times, offset in each direction to create outline
+                    outline_thickness = 1
+                    for offset in [(-outline_thickness, 0), (outline_thickness, 0), 
+                                   (0, -outline_thickness), (0, outline_thickness)]:
+                        self.display_2.blit(display_sillhouette, offset)
+    
+                    if self.transistion:
+                        transistion_surf = pygame.Surface(self.display.get_size())
+                        # radius of circle shrinks then expands to screen size
+                        pygame.draw.circle(transistion_surf, 
+                                           (255, 255, 255), # colour white, but will be set to transparent
+                                           (self.display.get_width() // 2,
+                                            self.display.get_height() // 2), 
+                                           (30 - abs(self.transistion)) * self.display.get_width() // 30) # radius
+                        transistion_surf.set_colorkey((255, 255, 255)) # set white to transparent
+                        self.display.blit(transistion_surf, (0, 0))
+                    
+                    # render display back on top of sillhouette
+                    self.display_2.blit(self.display, (0, 0))
+                    
+                    # random shake in x, y from 0 pixels up to screenshake value
+                    screenshake_offset = (random.random() * self.screenshake - self.screenshake / 2,
+                                          random.random() * self.screenshake - self.screenshake / 2)
+                    
+                    self.screen.blit(pygame.transform.scale(self.display_2, self.screen.get_size()), 
+                                     screenshake_offset)
             
             elif not self.active:
                 self.screen.fill("springgreen3")
                 
                 intro_img = self.assets['startscreen']
                 intro_img_rect = intro_img.get_rect()
-                intro_img_rect.center = (self.screen.get_width() // 2, 
-                                         self.screen.get_height() // 2)
+                intro_img_rect.center = (sw // 2, sh // 2)
                 self.screen.blit(intro_img, intro_img_rect)
                 
                 title_large_text_surf = self.large_font.render("Badger Game", False, (64,64,64))
@@ -378,25 +401,27 @@ class Game():
                                 
                 elif self.active:
                     if event.type == pygame.KEYDOWN:
-                        if event.key == pygame.K_LEFT:
-                            self.sfx['walk'].play()
-                            self.movement[0] = True
-                        if event.key == pygame.K_RIGHT:
-                            self.sfx['walk'].play()
-                            self.movement[1] = True
-                        if event.key == pygame.K_UP:
-                            self.movement[2] = True
-                        if event.key == pygame.K_DOWN:
-                            self.movement[3] = True
-                        if event.key == pygame.K_SPACE:
-                            if self.player.jump():
-                                #if self.player.air_time == 0: # TODO: fix double jump sound
-                                self.sfx['jump'].play() # default = play only once
-                        if event.key == pygame.K_x:
-                            self.player.dash()
-                        if event.key == pygame.K_d:
-                            self.player.digging = True
-                    
+                        if event.key == pygame.K_ESCAPE:
+                            self.paused = not self.paused
+                        if not self.paused:
+                            if event.key == pygame.K_LEFT:
+                                self.sfx['walk'].play()
+                                self.movement[0] = True
+                            if event.key == pygame.K_RIGHT:
+                                self.sfx['walk'].play()
+                                self.movement[1] = True
+                            if event.key == pygame.K_UP:
+                                self.movement[2] = True
+                            if event.key == pygame.K_DOWN:
+                                self.movement[3] = True
+                            if event.key == pygame.K_SPACE:
+                                if self.player.jump():
+                                    self.sfx['jump'].play() # default = play only once
+                            if event.key == pygame.K_x:
+                                self.player.dash()
+                            if event.key == pygame.K_d:
+                                self.player.digging = True
+                        
                     if event.type == pygame.KEYUP:
                         if event.key == pygame.K_LEFT:
                             self.sfx['walk'].stop()
@@ -423,25 +448,8 @@ class Game():
 #     restart_text_surf = self.stats_font.render("(Press space to play again)", False, (64,64,64))
 #     restart_text_rect = restart_text_surf.get_rect(midbottom=(int(self.width/2), self.height-50))
 
-#     while True:
-#         # event loop
-#         for event in pygame.event.get():
-#             # if event.type == pygame.MOUSEMOTION:
-#             #     if player.sprite.rect.collidepoint(event.pos):
-#             #         print("Hovering over badger")
-#             #     for enemy in pygame.sprite.Group.sprites(enemies):
-#             #         if enemy.rect.collidepoint(event.pos):
-#             #             print("Hovering over enemy")
-        
-#             if not self.active: # start/restart game screen
-#                 if event.type == pygame.KEYDOWN and event.key == pygame.K_SPACE:
-#                     self.active = True #press space to play game 
-
-#                     # initialise player and enemies
-
-#                     self.start_time = int(pygame.time.get_ticks() / 1000)
-            
-#             elif self.active:
+# for enemy in pygame.sprite.Group.sprites(enemies):
+# self.start_time = int(pygame.time.get_ticks() / 1000)
 #                 if event.type == enemy_timer:
 #                     # spawn enemies if there are n or fewer enemies already spawned
 #                     if len(self.enemies) < self.max_enemies:

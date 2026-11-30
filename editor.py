@@ -65,12 +65,14 @@ class Editor():
         self.shift = False
         self.ongrid = True
         
+        self.small_font = pygame.font.Font('data/font/Ulong.ttf', 10)
+        
     def run(self):
         while True:
             self.display.fill((0, 0, 0))
             
-            self.scroll[0] += (self.movement[1] - self.movement[0]) * 2 # x-axis scrolling
-            self.scroll[1] += (self.movement[3] - self.movement[2]) * 2 # y-axis scrolling
+            self.scroll[0] += (self.movement[1] - self.movement[0]) * 5 # x-axis scrolling
+            self.scroll[1] += (self.movement[3] - self.movement[2]) * 5 # y-axis scrolling
             render_scroll = (int(self.scroll[0]), int(self.scroll[1]))
             
             self.tilemap.render(self.display, offset=render_scroll)
@@ -109,7 +111,16 @@ class Editor():
                     if tile_r.collidepoint(mpos):
                         self.tilemap.offgrid_tiles.remove(tile)
             
+            
             self.display.blit(current_tile_img, (5, 5))
+            tile_type_surf = self.small_font.render("Type: {}".format(
+                self.tile_list[self.tile_group]), False, (64,64,64))
+            variant = (self.tile_variant if self.tile_list[self.tile_group] != 'spawners' 
+                       else ['player', 'enemy'][self.tile_variant])
+            tile_variant_surf = self.small_font.render("Variant: {}".format(
+                variant), False, (64,64,64))
+            self.display.blit(tile_type_surf, (5, 60))
+            self.display.blit(tile_variant_surf, (5, 75))
                         
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
@@ -126,20 +137,7 @@ class Editor():
                                          mpos[1] + self.scroll[1])})
                     if event.button == 3:
                         self.right_clicking = True
-                    # if self.shift:
-                    #     if event.button == 4:
-                    #         self.tile_variant = (self.tile_variant - 1) % len(
-                    #             self.assets[self.tile_list[self.tile_group]])
-                    #     if event.button == 5:
-                    #         self.tile_variant = (self.tile_variant + 1) % len(
-                    #             self.assets[self.tile_list[self.tile_group]])
-                    # else:
-                    #     if event.button == 4:
-                    #         self.tile_group = (self.tile_group - 1) % len(self.tile_list)
-                    #         self.tile_variant = 0
-                    #     if event.button == 5:
-                    #         self.tile_group = (self.tile_group + 1) % len(self.tile_list)
-                    #         self.tile_variant = 0
+
                 if event.type == pygame.MOUSEBUTTONUP:
                     if event.button == 1:
                         self.clicking = False
@@ -149,10 +147,10 @@ class Editor():
                 if event.type == pygame.KEYDOWN:
                     if self.shift:
                         if event.key == pygame.K_w:
-                            self.tile_variant = (self.tile_variant - 1) % len(
+                            self.tile_variant = (self.tile_variant + 1) % len(
                                 self.assets[self.tile_list[self.tile_group]])
                         if event.key == pygame.K_s:
-                            self.tile_variant = (self.tile_variant + 1) % len(
+                            self.tile_variant = (self.tile_variant - 1) % len(
                                 self.assets[self.tile_list[self.tile_group]])
                     else:   
                         if event.key == pygame.K_w:
