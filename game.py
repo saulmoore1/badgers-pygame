@@ -25,6 +25,7 @@ from scripts.tilemap import Tilemap
 from scripts.clouds import Clouds
 from scripts.particles import Particle
 from scripts.sparks import Spark
+from scripts.buttons import Button
 
 #%% Globals
 
@@ -164,6 +165,19 @@ class Game():
         self.scroll = [0, 0]
         self.dead = 0
         self.transistion = -30
+        
+    def fn_continue(self):
+        self.paused = False
+        
+    def fn_restart(self):
+        self.dead += 1
+        self.paused = False
+        
+    def fn_save(self):
+        print('Save pressed!') # TODO
+        
+    def fn_help(self):
+        print('Help pressed!') # TODO
     
     def run(self):
         # pygame.mixer.music.load('data/music.wav')
@@ -171,7 +185,53 @@ class Game():
         # pygame.mixer.music.play(-1) # -1 = loop forever
         
         self.sfx['ambience'].play(-1)
-        sw, sh = self.screen.get_size()
+        SW, SH = self.screen.get_size()
+        
+        continue_button = Button(self,
+                                 pos=(SW // 2, SH // 4),
+                                 size=(SW // 5, SH // 10),
+                                 colour=(100, 100, 100),
+                                 cng_colour=(170, 170, 170),
+                                 func=self.fn_continue,
+                                 text='Continue',
+                                 font='Ulong', 
+                                 font_size=40, 
+                                 font_colour=(0, 0, 0))
+        
+        restart_button = Button(self,
+                                pos=(SW // 2, SH * 3 // 4),
+                                size=(SW // 5, SH // 10),
+                                colour=(100, 100, 100),
+                                cng_colour=(170, 170, 170),
+                                func=self.fn_restart,
+                                text='Restart',
+                                font='Ulong', 
+                                font_size=40, 
+                                font_colour=(0, 0, 0))
+        
+        save_button = Button(self,
+                             pos=(SW // 4, SH // 2),
+                             size=(SW // 5, SH // 10),
+                             colour=(100, 100, 100),
+                             cng_colour=(170, 170, 170),
+                             func=self.fn_save,
+                             text='Save',
+                             font='Ulong', 
+                             font_size=40, 
+                             font_colour=(0, 0, 0))
+        
+        help_button = Button(self,
+                             pos=(SW * 3 // 4, SH // 2),
+                             size=(SW // 5, SH // 10),
+                             colour=(100, 100, 100),
+                             cng_colour=(170, 170, 170),
+                             func=self.fn_help,
+                             text='Help',
+                             font='Ulong', 
+                             font_size=40, 
+                             font_colour=(0, 0, 0))
+        
+        button_list = [continue_button, restart_button, save_button, help_button]
 
         while True:
             if self.active:
@@ -183,15 +243,15 @@ class Game():
                                                        (pause_img.get_width() // 2,
                                                         pause_img.get_height() // 2))
                     pause_img_rect = pause_img.get_rect()
-                    pause_img_rect.center = (sw // 2, sh // 2)
+                    pause_img_rect.center = (SW // 2, SH // 2)
                     self.screen.blit(pause_img, pause_img_rect)
                     
-                    #rect: [left, top, width, height]  
-                    continue_dims = [sw // 2 - sw // 10, sh // 4, sw // 5, sh // 10]
-                    pygame.draw.rect(self.screen, (100,100,100), continue_dims,
-                                     width=0, border_radius=20)
-
-                    # TODO: pause screen options: continue, restart, save buttons
+                    # draw buttons
+                    continue_button.draw(self.screen)
+                    restart_button.draw(self.screen)
+                    save_button.draw(self.screen)
+                    help_button.draw(self.screen)
+                    
                     # TODO: Save option when paused: save game state (tilemap, player pos, enemy pos+spawn, etc)
                 
                 elif not self.paused:
@@ -200,8 +260,8 @@ class Game():
                     # background (set to base colour then overlay image - in center of screen)
                     self.display_2.fill((14, 219, 248))
                     w, h = self.assets['background'].get_size()
-                    sw, sh = self.display.get_size()
-                    self.display_2.blit(self.assets['background'], ((int(sw - sh/h * w) / 2), 0))
+                    dw, dh = self.display.get_size()
+                    self.display_2.blit(self.assets['background'], ((int(dw - dh/h * w) / 2), 0))
                     
                     self.screenshake = max(0, self.screenshake - 1) # screenshake timer
                     
@@ -370,7 +430,7 @@ class Game():
                 
                 intro_img = self.assets['startscreen']
                 intro_img_rect = intro_img.get_rect()
-                intro_img_rect.center = (sw // 2, sh // 2)
+                intro_img_rect.center = (SW // 2, SH // 2)
                 self.screen.blit(intro_img, intro_img_rect)
                 
                 title_large_text_surf = self.large_font.render("Badger Game", False, (64,64,64))
@@ -389,18 +449,26 @@ class Game():
                     sys.exit()
                     
                 # click on badger icon to play the game
-                if not self.active:
-                    if event.type == pygame.MOUSEBUTTONUP:
-                        if intro_img_rect.collidepoint(event.pos):
-                            # Use mask to check for pixel-perfect collision
-                            intro_img_mask = pygame.mask.from_surface(intro_img)
-                            pos_in_mask = (event.pos[0] - intro_img_rect.x, 
-                                           event.pos[1] - intro_img_rect.y)
-                            if intro_img_mask.get_at(pos_in_mask):
-                                self.active = True
+                if event.type == pygame.MOUSEBUTTONUP:
+                    if not self.active:
+                        if event.button == 1:
+                            if intro_img_rect.collidepoint(event.pos):
+                                # Use mask to check for pixel-perfect collision
+                                intro_img_mask = pygame.mask.from_surface(intro_img)
+                                pos_in_mask = (event.pos[0] - intro_img_rect.x, 
+                                               event.pos[1] - intro_img_rect.y)
+                                if intro_img_mask.get_at(pos_in_mask):
+                                    self.active = True
+                    elif self.active:
+                        if self.paused:
+                            if event.button == 1:
+                                pos = pygame.mouse.get_pos()
+                                for b in button_list:
+                                    if b.rect.collidepoint(pos):
+                                        b.call_back()
                                 
-                elif self.active:
-                    if event.type == pygame.KEYDOWN:
+                if event.type == pygame.KEYDOWN:
+                    if self.active:
                         if event.key == pygame.K_ESCAPE:
                             self.paused = not self.paused
                         if not self.paused:
@@ -420,9 +488,10 @@ class Game():
                             if event.key == pygame.K_x:
                                 self.player.dash()
                             if event.key == pygame.K_d:
-                                self.player.digging = True
+                                self.player.digging = True                            
                         
-                    if event.type == pygame.KEYUP:
+                if event.type == pygame.KEYUP:
+                    if self.active:
                         if event.key == pygame.K_LEFT:
                             self.sfx['walk'].stop()
                             self.movement[0] = False
@@ -435,7 +504,7 @@ class Game():
                             self.movement[3] = False                    
                         if event.key == pygame.K_d:
                             self.player.digging = False
-            
+                                        
             pygame.display.update()
             self.clock.tick(self.fps)
 
