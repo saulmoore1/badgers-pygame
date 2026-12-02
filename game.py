@@ -133,6 +133,7 @@ class Game():
         self.small_font = pygame.font.Font('data/font/Ulong.ttf', 40)
                                 
     def load_level(self, map_id):
+        """ Load next level (or first level if new game) """
         self.tilemap.load('data/maps/' + str(map_id) + '.json')
         
         # hard code a hitbox around foliage for leaf spawning
@@ -166,34 +167,83 @@ class Game():
         self.dead = 0
         self.transistion = -30
         
-    def save_level(self):
+    def save_game(self):
         
-        print(self.player.rect().center)
+        enemies_data = {}
+        for i, enemy in enumerate(self.enemies):
+            enemy_data = {}
+            enemy_data['pos'] = enemy.pos
+            enemy_data['size'] = enemy.size
+            enemy_data['walking'] = enemy.walking
+            enemy_data['action'] = enemy.action
+            enemy_data['flip'] = enemy.flip
+            enemy_data['air_time'] = enemy.air_time
+            enemies_data[i] = enemy_data
+        
         data = {
-            'player_pos': self.player.rect().center,
-            'level': self.level,
-            'scroll': self.scroll,
+            'player_data': {'pos': self.player.rect().center,
+                            'size': self.player.size,
+                            #'type': self.player.type,
+                            'velocity': self.player.velocity,
+                            'flip': self.player.flip,
+                            'health': self.player.health,
+                            'air_time': self.player.air_time,
+                            'jumps': self.player.jumps,
+                            'dashing': self.player.dashing,
+                            'wall_slide': self.player.wall_slide,
+                            'digging': self.player.digging,
+                            'action': self.player.action},
+            'enemy_data': enemies_data,
+            'game_data': {'level': self.level,
+                          'scroll': self.scroll},
             'map_data': {'tilemap': self.tilemap.tilemap,
                          'tile_size': self.tilemap.tile_size,
                          'offgrid': self.tilemap.offgrid_tiles}
             }
         
+        # save data
         filename = str(self.level)
-        
         save_game(data, filename)
         
-        # TODO: save/load full game state (tilemap, player pos, enemy pos+spawn, etc)
+    def load_game(self):
+        """ Load an existing saved game """
         
-    def fn_load(self):
-        
+        # load data
         filename = str(self.level)
         data = load_existing_save(filename)
+        
+        # map data
         self.tilemap.load(path=None, map_data=data['map_data'])
-        self.player = Player(self, # game
-                             pos = data['player_pos'], 
-                             size = self.assets['player/walk'].max_dims())
-        self.level = data['level']
-        self.scroll = data['scroll']
+        
+        # player data
+        self.player = Player(self,
+                             pos=data['player_data']['pos'], 
+                             size=data['player_data']['size'])
+        self.player.velocity = data['player_data']['velocity']
+        self.player.flip = data['player_data']['flip']
+        self.player.health = data['player_data']['health']
+        self.player.air_time = data['player_data']['air_time']
+        self.player.jumps = data['player_data']['jumps']
+        self.player.dashing = data['player_data']['dashing']
+        self.player.wall_slide = data['player_data']['wall_slide']
+        self.player.digging = data['player_data']['digging']
+        self.player.action = data['player_data']['action']
+        
+        # enemy data
+        self.enemies = []
+        for i, in data['enemy_data'].keys():
+            enemy_data = data['enemy_data'][i]
+            self.enemies.append(Enemy(self, 
+                                      pos=enemy_data['pos'],
+                                      size=enemy_data['size']))
+            self.enemies[int(i)].walking = enemy_data['walking']
+            self.enemies[int(i)].action = enemy_data['action']
+            self.enemies[int(i)].flip = enemy_data['flip']
+            self.enemies[int(i)].air_time = enemy_data['air_time']
+            
+        # game data
+        self.level = data['game_data']['level']
+        self.scroll = data['game_data']['scroll']
         self.paused = False
         
     def continue_game(self):
@@ -241,7 +291,7 @@ class Game():
                              size=(SW // 5, SH // 10),
                              colour=(100, 100, 100),
                              cng_colour=(170, 170, 170),
-                             func=self.save_level,
+                             func=self.save_game,
                              text='Save',
                              font='Ulong', 
                              font_size=40, 
@@ -252,7 +302,7 @@ class Game():
                              size=(SW // 5, SH // 10),
                              colour=(100, 100, 100),
                              cng_colour=(170, 170, 170),
-                             func=self.fn_load,
+                             func=self.load_game,
                              text='Load',
                              font='Ulong', 
                              font_size=40, 
