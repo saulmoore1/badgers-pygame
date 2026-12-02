@@ -19,7 +19,7 @@ import pygame
 import random
 import math
 
-from scripts.utils import load_image, load_images, Animation
+from scripts.utils import load_image, load_images, Animation, load_existing_save, save_game
 from scripts.entities import Player, Enemy
 from scripts.tilemap import Tilemap
 from scripts.clouds import Clouds
@@ -63,7 +63,7 @@ class Game():
         self.active = False
         self.paused = False
         self.game_time = 0
-
+                
         # self.delta = 0
         # self.start_time = 0
 
@@ -111,6 +111,8 @@ class Game():
         self.sfx['shoot'].set_volume(0.3)
         self.sfx['ambience'].set_volume(0.5)
         #self.sfx['death'].set_volume(0.9)
+        
+        self.tilemap = Tilemap(self, tile_size=self.assets['grass'][0].get_width())
 
         self.clouds = Clouds(self.assets['clouds'], count=8)
         
@@ -118,12 +120,10 @@ class Game():
         self.player = Player(self, # game
                              pos = (0, 0), 
                              size = self.assets['player/walk'].max_dims())
-        
-        self.tilemap = Tilemap(self, tile_size=self.assets['grass'][0].get_width())
-        
+                        
         self.level = LEVEL
         self.load_level(self.level)
-        
+
         self.screenshake = 0
                 
         # self.max_enemies = 5
@@ -166,18 +166,45 @@ class Game():
         self.dead = 0
         self.transistion = -30
         
-    def fn_continue(self):
+    def save_level(self):
+        
+        print(self.player.rect().center)
+        data = {
+            'player_pos': self.player.rect().center,
+            'level': self.level,
+            'scroll': self.scroll,
+            'map_data': {'tilemap': self.tilemap.tilemap,
+                         'tile_size': self.tilemap.tile_size,
+                         'offgrid': self.tilemap.offgrid_tiles}
+            }
+        
+        filename = str(self.level)
+        
+        save_game(data, filename)
+        
+        # TODO: save/load full game state (tilemap, player pos, enemy pos+spawn, etc)
+        
+    def fn_load(self):
+        
+        filename = str(self.level)
+        data = load_existing_save(filename)
+        self.tilemap.load(path=None, map_data=data['map_data'])
+        self.player = Player(self, # game
+                             pos = data['player_pos'], 
+                             size = self.assets['player/walk'].max_dims())
+        self.level = data['level']
+        self.scroll = data['scroll']
         self.paused = False
         
-    def fn_restart(self):
+    def continue_game(self):
+        self.paused = False
+        
+    def restart_game(self):
         self.dead += 1
         self.paused = False
-        
-    def fn_save(self):
-        print('Save pressed!') # TODO
-        
-    def fn_help(self):
-        print('Help pressed!') # TODO
+                
+    def game_help(self):
+        print('Help pressed!') # TODO: show controls, options
     
     def run(self):
         # pygame.mixer.music.load('data/music.wav')
@@ -192,7 +219,7 @@ class Game():
                                  size=(SW // 5, SH // 10),
                                  colour=(100, 100, 100),
                                  cng_colour=(170, 170, 170),
-                                 func=self.fn_continue,
+                                 func=self.continue_game,
                                  text='Continue',
                                  font='Ulong', 
                                  font_size=40, 
@@ -203,7 +230,7 @@ class Game():
                                 size=(SW // 5, SH // 10),
                                 colour=(100, 100, 100),
                                 cng_colour=(170, 170, 170),
-                                func=self.fn_restart,
+                                func=self.restart_game,
                                 text='Restart',
                                 font='Ulong', 
                                 font_size=40, 
@@ -214,8 +241,19 @@ class Game():
                              size=(SW // 5, SH // 10),
                              colour=(100, 100, 100),
                              cng_colour=(170, 170, 170),
-                             func=self.fn_save,
+                             func=self.save_level,
                              text='Save',
+                             font='Ulong', 
+                             font_size=40, 
+                             font_colour=(0, 0, 0))
+        
+        load_button = Button(self,
+                             pos=(SW // 4, SH * 3 // 4),
+                             size=(SW // 5, SH // 10),
+                             colour=(100, 100, 100),
+                             cng_colour=(170, 170, 170),
+                             func=self.fn_load,
+                             text='Load',
                              font='Ulong', 
                              font_size=40, 
                              font_colour=(0, 0, 0))
@@ -225,13 +263,13 @@ class Game():
                              size=(SW // 5, SH // 10),
                              colour=(100, 100, 100),
                              cng_colour=(170, 170, 170),
-                             func=self.fn_help,
+                             func=self.game_help,
                              text='Help',
                              font='Ulong', 
                              font_size=40, 
                              font_colour=(0, 0, 0))
         
-        button_list = [continue_button, restart_button, save_button, help_button]
+        button_list = [continue_button, restart_button, save_button, load_button, help_button]
 
         while True:
             if self.active:
@@ -250,10 +288,9 @@ class Game():
                     continue_button.draw(self.screen)
                     restart_button.draw(self.screen)
                     save_button.draw(self.screen)
+                    load_button.draw(self.screen)
                     help_button.draw(self.screen)
-                    
-                    # TODO: Save option when paused: save game state (tilemap, player pos, enemy pos+spawn, etc)
-                
+                                    
                 elif not self.paused:
                     self.display.fill((0, 0, 0, 0)) # (r,g,b,alpha) - transparent display to blit surfaces to
                     
