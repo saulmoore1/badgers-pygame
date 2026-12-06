@@ -17,9 +17,11 @@ from scripts.tilemap import Tilemap
 
 RENDER_SCALE = 2.0
 IMG_SCALE = 0.05
+TILE_SCALE = 0.5
 DISPLAY_SIZE = (1280, 720)
 
 LEVEL = 0
+SCROLL_SPEED = 5
 
 #%% Functions
 
@@ -38,7 +40,7 @@ class Editor():
         self.fps = 60
 
         self.assets = {
-            'grass': load_images('tiles/grass', img_type='.png', rotate=0, scale=IMG_SCALE),
+            'grass': load_images('tiles/grass', img_type='.png', rotate=0, scale=TILE_SCALE),
             'mud': load_images('tiles/mud', img_type='.png', rotate=0, scale=IMG_SCALE),
             'foliage': load_images('tiles/foliage', img_type='.png', rotate=0, scale=IMG_SCALE),
             'spawners': load_images('tiles/spawners', img_type='.png', rotate=0, scale=IMG_SCALE)
@@ -71,8 +73,8 @@ class Editor():
         while True:
             self.display.fill((0, 0, 0))
             
-            self.scroll[0] += (self.movement[1] - self.movement[0]) * 5 # x-axis scrolling
-            self.scroll[1] += (self.movement[3] - self.movement[2]) * 5 # y-axis scrolling
+            self.scroll[0] += (self.movement[1] - self.movement[0]) * SCROLL_SPEED # x-axis scrolling
+            self.scroll[1] += (self.movement[3] - self.movement[2]) * SCROLL_SPEED # y-axis scrolling
             render_scroll = (int(self.scroll[0]), int(self.scroll[1]))
             
             self.tilemap.render(self.display, offset=render_scroll)
@@ -190,6 +192,8 @@ class Editor():
                         self.movement[2] = False
                     if event.key == pygame.K_DOWN:
                         self.movement[3] = False
+                        
+                # TODO: Fix key error when removing offgrid tiles
                        
             self.screen.blit(pygame.transform.scale(self.display, self.screen.get_size()), (0, 0))
             pygame.display.update()

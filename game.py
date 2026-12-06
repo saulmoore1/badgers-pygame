@@ -19,7 +19,7 @@ import pygame
 import random
 import math
 
-from scripts.utils import load_image, load_images, Animation, load_existing_save, save_game
+from scripts.utils import load_image, load_images, Animation, load_existing_save, create_save
 from scripts.entities import Player, Enemy
 from scripts.tilemap import Tilemap
 from scripts.clouds import Clouds
@@ -33,9 +33,12 @@ from scripts.buttons import Button
 
 RENDER_SCALE = 2.0
 IMG_SCALE = 0.05
+TILE_SCALE = 0.5
 DISPLAY_SIZE = (1280, 720)
 
 LEVEL = 0
+
+SHOW_RECTS = True
 
 #%% Functions
 
@@ -57,7 +60,7 @@ class Game():
         
         self.clock = pygame.time.Clock()
         self.fps = 60                
-        self.movement = [False, False, False, False]
+        self.movement = [False, False, False, False] # last two just for digging direction
         
         # self.rect = self.screen.get_rect()
         self.active = False
@@ -66,14 +69,16 @@ class Game():
                 
         # self.delta = 0
         # self.start_time = 0
+        
+        #ts = load_image('tiles/grass/0.png', scale=0.5).get_size()
 
         self.assets = {
-            'grass': load_images('tiles/grass', scale=IMG_SCALE),
+            'grass': load_images('tiles/grass', scale=TILE_SCALE),
             'mud': load_images('tiles/mud', scale=IMG_SCALE),
             'foliage': load_images('tiles/foliage', scale=IMG_SCALE),
             'background': load_image('background/0.png'),
-            'startscreen': load_image('entities/badger/idle/Badger_5.png', scale=0.2),
             'clouds': load_images('clouds', scale=0.1),
+            'startscreen': load_image('entities/badger/idle/Badger_5.png', scale=IMG_SCALE * RENDER_SCALE),
             'enemy/idle': Animation(load_images('entities/enemy/idle', scale=IMG_SCALE), img_dur=15),
             'enemy/walk': Animation(load_images('entities/enemy/walk', scale=IMG_SCALE), img_dur=4),
             'player/idle': Animation(load_images('entities/badger/idle', scale=IMG_SCALE), img_dur=15),
@@ -112,14 +117,19 @@ class Game():
         self.sfx['ambience'].set_volume(0.5)
         #self.sfx['death'].set_volume(0.9)
         
+        assert (i.get_width() == i.get_height() for i in self.assets['grass'])
         self.tilemap = Tilemap(self, tile_size=self.assets['grass'][0].get_width())
 
         self.clouds = Clouds(self.assets['clouds'], count=8)
+                
+        # player_size = new_size(self.assets['player/walk'].max_dims(),
+        #                        self.assets['grass'][0].get_size())
+        # player_size = self.assets['player/walk'].max_dims()
         
-        #self.player = pygame.sprite.GroupSingle()
         self.player = Player(self, # game
                              pos = (0, 0), 
                              size = self.assets['player/walk'].max_dims())
+        #self.player = pygame.sprite.GroupSingle()
                         
         self.level = LEVEL
         self.load_level(self.level)
@@ -152,7 +162,10 @@ class Game():
                 self.player.air_time = 0 # to avoid trigger multiple times
                 #print(spawner['pos'], 'player spawned')
                 self.player.pos = spawner['pos']
-                self.player.size = self.assets['player/walk'].max_dims()
+                #self.player.size = self.assets['player/walk'].max_dims()
+                self.player.health = 3
+                #self.player.flip = False
+                #self.collisions = {'up': False, 'down': False, 'left': False, 'right': False}
             # enemy spawner
             else:
                 #print(spawner['pos'], 'enemy spawned')
@@ -169,6 +182,9 @@ class Game():
         
     def save_game(self):
         
+        # TODO: Show save slot options
+        # TODO: allow user inputted text for filename?
+        
         enemies_data = {}
         for i, enemy in enumerate(self.enemies):
             enemy_data = {}
@@ -181,7 +197,7 @@ class Game():
             enemies_data[i] = enemy_data
         
         data = {
-            'player_data': {'pos': self.player.rect().center,
+            'player_data': {'pos': self.player.pos,
                             'size': self.player.size,
                             #'type': self.player.type,
                             'velocity': self.player.velocity,
@@ -203,7 +219,9 @@ class Game():
         
         # save data
         filename = str(self.level)
-        save_game(data, filename)
+        create_save(data, filename)
+        
+        # TODO: Save/load leaf spawners
         
     def load_game(self):
         """ Load an existing saved game """
@@ -212,39 +230,42 @@ class Game():
         filename = str(self.level)
         data = load_existing_save(filename)
         
-        # map data
-        self.tilemap.load(path=None, map_data=data['map_data'])
-        
-        # player data
-        self.player = Player(self,
-                             pos=data['player_data']['pos'], 
-                             size=data['player_data']['size'])
-        self.player.velocity = data['player_data']['velocity']
-        self.player.flip = data['player_data']['flip']
-        self.player.health = data['player_data']['health']
-        self.player.air_time = data['player_data']['air_time']
-        self.player.jumps = data['player_data']['jumps']
-        self.player.dashing = data['player_data']['dashing']
-        self.player.wall_slide = data['player_data']['wall_slide']
-        self.player.digging = data['player_data']['digging']
-        self.player.action = data['player_data']['action']
-        
-        # enemy data
-        self.enemies = []
-        for i, in data['enemy_data'].keys():
-            enemy_data = data['enemy_data'][i]
-            self.enemies.append(Enemy(self, 
-                                      pos=enemy_data['pos'],
-                                      size=enemy_data['size']))
-            self.enemies[int(i)].walking = enemy_data['walking']
-            self.enemies[int(i)].action = enemy_data['action']
-            self.enemies[int(i)].flip = enemy_data['flip']
-            self.enemies[int(i)].air_time = enemy_data['air_time']
+        if data is None:
+            print("No save file found")
+        else:
+            # map data
+            self.tilemap.load(path=None, map_data=data['map_data'])
             
-        # game data
-        self.level = data['game_data']['level']
-        self.scroll = data['game_data']['scroll']
-        self.paused = False
+            # player data
+            self.player = Player(self,
+                                 pos=data['player_data']['pos'], 
+                                 size=data['player_data']['size'])
+            self.player.velocity = data['player_data']['velocity']
+            self.player.flip = data['player_data']['flip']
+            self.player.health = data['player_data']['health']
+            self.player.air_time = data['player_data']['air_time']
+            self.player.jumps = data['player_data']['jumps']
+            self.player.dashing = data['player_data']['dashing']
+            self.player.wall_slide = data['player_data']['wall_slide']
+            self.player.digging = data['player_data']['digging']
+            self.player.action = data['player_data']['action']
+            
+            # enemy data
+            self.enemies = []
+            for i in data['enemy_data'].keys():
+                enemy_data = data['enemy_data'][i]
+                self.enemies.append(Enemy(self, 
+                                          pos=enemy_data['pos'],
+                                          size=enemy_data['size']))
+                self.enemies[int(i)].walking = enemy_data['walking']
+                self.enemies[int(i)].action = enemy_data['action']
+                self.enemies[int(i)].flip = enemy_data['flip']
+                self.enemies[int(i)].air_time = enemy_data['air_time']
+                
+            # game data
+            self.level = data['game_data']['level']
+            self.scroll = data['game_data']['scroll']
+            self.paused = False
         
     def continue_game(self):
         self.paused = False
@@ -328,8 +349,8 @@ class Game():
                     
                     pause_img = self.assets['startscreen']
                     pause_img = pygame.transform.scale(pause_img, 
-                                                       (pause_img.get_width() // 2,
-                                                        pause_img.get_height() // 2))
+                                                       (pause_img.get_width(),
+                                                        pause_img.get_height()))
                     pause_img_rect = pause_img.get_rect()
                     pause_img_rect.center = (SW // 2, SH // 2)
                     self.screen.blit(pause_img, pause_img_rect)
@@ -396,11 +417,19 @@ class Game():
                     self.clouds.update()
                     self.clouds.render(self.display_2, offset=render_scroll)
                     
-                    self.tilemap.render(self.display, offset=render_scroll)
-                    
+                    self.tilemap.render(self.display, offset=render_scroll, show_rects=SHOW_RECTS)
+                            
                     for enemy in self.enemies.copy():
                         kill = enemy.update(self.tilemap, (0, 0)) # default no movement
                         enemy.render(self.display, offset=render_scroll)
+                        
+                        if SHOW_RECTS:
+                            r = pygame.Rect(enemy.pos[0] - render_scroll[0], 
+                                            enemy.pos[1] - render_scroll[1], 
+                                            enemy.size[0], 
+                                            enemy.size[1])
+                            pygame.draw.rect(self.display, (100,100,100), r, 1)
+
                         if kill:
                             self.enemies.remove(enemy)
                         
@@ -408,9 +437,15 @@ class Game():
                         self.player.update(self.tilemap, (self.movement[1] - self.movement[0], 0))
                         # self.player.update(self.tilemap, (self.movement[1] - self.movement[0],
                         #                                   self.movement[3] - self.movement[2]))
+                        if SHOW_RECTS:
+                            r = pygame.Rect(self.player.pos[0] - render_scroll[0], 
+                                            self.player.pos[1] - render_scroll[1], 
+                                            self.player.size[0], 
+                                            self.player.size[1])
+                            pygame.draw.rect(self.display, (100,100,100), r, 1)
+
                         self.player.render(self.display, offset=render_scroll)
-                        #print(self.tilemap.physics_rects_around(self.player.pos))
-                                            
+                                                                    
                     # enemy projectiles
                     for projectile in self.projectiles.copy():
                         projectile.pos[0] += projectile.direction # x pos += direction
